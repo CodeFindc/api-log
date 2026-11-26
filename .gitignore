@@ -17,6 +17,7 @@
 /dist/
 /api-log
 /api-log-*
+!/api-log-viewer/
 
 # Test / coverage
 /coverage.out
