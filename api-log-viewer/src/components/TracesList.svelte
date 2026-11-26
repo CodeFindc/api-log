@@ -409,6 +409,7 @@
       <th>{t('traces.colPath')}</th>
       <th class="m">{t('traces.colModel')}</th>
       <th class="c">{t('traces.colClient')}</th>
+      <th class="ip">{t('traces.colIp')}</th>
       <th class="sess">{t('traces.colSession')}</th>
     </tr>
   </thead>
@@ -427,6 +428,9 @@
           class="c"
           title={clientLabel(row.client_kind, row.client_version)}
           >{row.client_kind ?? '—'}</td
+        >
+        <td class="ip" title={row.client ?? ''}
+          >{row.client ? stripClientPort(row.client) : '—'}</td
         >
         <td class="sess" title={row.session_root_id ?? ''}
           >{shortId(row.session_root_id)}</td
@@ -491,7 +495,8 @@
   th.t,   td.t    { width: 100px; color: var(--fg-dim); }
   th.s,   td.s    { width: 44px; }
   th.m,   td.m    { width: 110px; color: var(--fg-dim); }
-  th.c,   td.c    { width: 150px; color: var(--fg-muted); }
+  th.c,   td.c    { width: 130px; color: var(--fg-muted); }
+  th.ip,  td.ip   { width: 116px; color: var(--fg-dim); }
   th.sess, td.sess { width: 80px; color: var(--fg-muted); }
 
   /* Numeric columns right-align. Header and cell both align right

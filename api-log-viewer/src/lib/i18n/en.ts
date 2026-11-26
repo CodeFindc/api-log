@@ -118,6 +118,7 @@ export const en: Record<string, string> = {
   'traces.colModel': 'model',
   'traces.colKey': 'key hash',
   'traces.colClient': 'client',
+  'traces.colIp': 'ip',
   'traces.colSession': 'session',
   'traces.statusLoaded': '{n} loaded',
   'traces.statusListFailed': 'list failed',

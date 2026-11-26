@@ -116,6 +116,7 @@ export const zh: Record<string, string> = {
   'traces.colModel': '模型',
   'traces.colKey': '密钥哈希',
   'traces.colClient': '客户端',
+  'traces.colIp': 'IP',
   'traces.colSession': '会话',
   'traces.statusLoaded': '已加载 {n} 条',
   'traces.statusListFailed': '记录拉取失败',
