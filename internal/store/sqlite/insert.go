@@ -56,6 +56,11 @@ type Row struct {
 	// no project signal.
 	ClientProject *string // project name (e.g. "my-repo" from `# my-repo` heading)
 
+	// Upstream request-ID field. Deterministic copy of named response-header
+	// request IDs (X-Oneapi-Request-Id, X-Request-Id, Request-Id). Nil when
+	// absent.
+	UpstreamRequestID *string
+
 	// Identifiers.
 	KeyHash string
 
@@ -159,7 +164,8 @@ func (s *Store) AppendTrace(r Row, sessionPrefix []json.RawMessage) error {
 		media_count,
 		cached_tokens, cache_creation_tokens, reasoning_tokens,
 		client_kind, client_version,
-		client_project
+		client_project,
+		upstream_request_id
 	) VALUES (
 		?, ?, ?, ?, ?, ?, ?, ?,
 		?, ?, ?,
@@ -170,6 +176,7 @@ func (s *Store) AppendTrace(r Row, sessionPrefix []json.RawMessage) error {
 		?,
 		?, ?, ?,
 		?, ?,
+		?,
 		?
 	)`
 	_, err = tx.Exec(q,
@@ -183,6 +190,7 @@ func (s *Store) AppendTrace(r Row, sessionPrefix []json.RawMessage) error {
 		nullInt64(r.CachedTokens), nullInt64(r.CacheCreationTokens), nullInt64(r.ReasoningTokens),
 		nullStr(r.ClientKind), nullStr(r.ClientVersion),
 		nullStr(r.ClientProject),
+		nullStr(r.UpstreamRequestID),
 	)
 	if err != nil {
 		return fmt.Errorf("insert %s: %w", r.ID, err)

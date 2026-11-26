@@ -152,6 +152,21 @@ func parseListFilters(r *http.Request) (sqlite.ListFilters, string, string) {
 		// column.
 		f.Project = v
 	}
+	if v := q.Get("upstream_request_id"); v != "" {
+		// Exact match on upstream_request_id (indexed) so downstream gateways
+		// such as new-api can resolve a request_id directly to its trace and
+		// session_root_id in O(1).
+		f.UpstreamRequestID = v
+	}
+	if v := q.Get("client"); v != "" {
+		// Trailing "*" makes it a prefix match (e.g. 192.168.110.*);
+		// otherwise exact IP match (auto-matches both bare IP and IP:port).
+		if strings.HasSuffix(v, "*") {
+			f.ClientPrefix = strings.TrimSuffix(v, "*")
+		} else {
+			f.Client = v
+		}
+	}
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 500 {
@@ -215,6 +230,7 @@ type rowJSON struct {
 	ClientKind          *string `json:"client_kind"`
 	ClientVersion       *string `json:"client_version"`
 	ClientProject       *string `json:"client_project"`
+	UpstreamRequestID   *string `json:"upstream_request_id"`
 	KeyHash             string  `json:"key_hash"`
 	ParentID            *string `json:"parent_id"`
 	SessionRootID       string  `json:"session_root_id"`
@@ -248,6 +264,7 @@ func rowToJSON(r sqlite.Row) rowJSON {
 		ClientKind:          r.ClientKind,
 		ClientVersion:       r.ClientVersion,
 		ClientProject:       r.ClientProject,
+		UpstreamRequestID:   r.UpstreamRequestID,
 		KeyHash:             r.KeyHash,
 		ParentID:            r.ParentID,
 		SessionRootID:       r.SessionRootID,

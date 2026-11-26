@@ -147,3 +147,36 @@ func TestMediaEnvOverrideInvalid(t *testing.T) {
 		t.Fatal("Load() with bad media env should error, got nil")
 	}
 }
+
+func TestForwardClientIPConfig(t *testing.T) {
+	if Defaults().Proxy.ForwardClientIP {
+		t.Fatal("Proxy.ForwardClientIP default = true, want false")
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "api-log.yaml")
+	if err := os.WriteFile(path, []byte("proxy:\n  forward_client_ip: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !c.Proxy.ForwardClientIP {
+		t.Error("Proxy.ForwardClientIP = false, want true (yaml)")
+	}
+
+	t.Setenv("APILOG_PROXY_FORWARD_CLIENT_IP", "false")
+	c2, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load with env override: %v", err)
+	}
+	if c2.Proxy.ForwardClientIP {
+		t.Error("Proxy.ForwardClientIP = true, want false (env override)")
+	}
+
+	t.Setenv("APILOG_PROXY_FORWARD_CLIENT_IP", "invalid")
+	if _, err := Load(""); err == nil {
+		t.Fatal("Load() with bad APILOG_PROXY_FORWARD_CLIENT_IP should error")
+	}
+}

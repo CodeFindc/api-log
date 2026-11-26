@@ -202,6 +202,26 @@ CREATE INDEX IF NOT EXISTS idx_jsonl_path     ON traces(jsonl_path);
 			return fmt.Errorf("alter add client_project: %w", err)
 		}
 	}
+
+	// Additive migration: upstream request-ID column + index.
+	//
+	// Deterministic copy of the upstream gateway/provider request ID extracted
+	// from resp.headers (e.g. new-api's X-Oneapi-Request-Id, X-Request-Id,
+	// Request-Id). Nullable TEXT so traces without the header stay NULL.
+	// Indexed for O(1) correlation from downstream gateway logs to api-log
+	// traces and their session_root_id.
+	if _, err := db.Exec("ALTER TABLE traces ADD COLUMN upstream_request_id TEXT"); err != nil {
+		msg := err.Error()
+		if !strings.Contains(msg, "duplicate column") && !strings.Contains(msg, "already exists") {
+			return fmt.Errorf("alter add upstream_request_id: %w", err)
+		}
+	}
+	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_upstream_request_id ON traces(upstream_request_id)"); err != nil {
+		return fmt.Errorf("create idx_upstream_request_id: %w", err)
+	}
+	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_client_ts ON traces(client, ts_start DESC)"); err != nil {
+		return fmt.Errorf("create idx_client_ts: %w", err)
+	}
 	return nil
 }
 

@@ -497,5 +497,135 @@ func TestListFiltersByProject(t *testing.T) {
 	}
 }
 
+func TestListTracesFilterByUpstreamRequestID(t *testing.T) {
+	srv, store, w, _ := newTestServer(t, "tok-test")
+
+	// Turn 1 (session root) with X-Oneapi-Request-Id = req-turn-1.
+	b1, _ := json.Marshal(map[string]any{
+		"model":    "gpt-4o",
+		"messages": []map[string]any{{"role": "user", "content": "hello"}},
+	})
+	t1 := trace.Trace{
+		ID: "turn-1", TsStart: time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC),
+		TsEnd: time.Date(2026, 11, 26, 10, 0, 1, 0, time.UTC),
+		Client: "127.0.0.1:1234", Method: "POST", Path: "/v1/chat/completions",
+		Upstream: "http://new-api:3000", Status: 200,
+		Req:  trace.Body{Headers: trace.Headers{"Content-Type": {"application/json"}}, Body: json.RawMessage(b1)},
+		Resp: trace.Body{Headers: trace.Headers{"Content-Type": {"application/json"}, "X-Oneapi-Request-Id": {"20261126100000001"}}, Body: json.RawMessage(`{"id":"c1"}`)},
+	}
+	w.TrySend(writer.Record{Trace: t1, KeyHash: "dddddddd44444444"})
+
+	// Turn 2 (chained child) with X-Oneapi-Request-Id = req-turn-2.
+	b2, _ := json.Marshal(map[string]any{
+		"model": "gpt-4o",
+		"messages": []map[string]any{
+			{"role": "user", "content": "hello"},
+			{"role": "assistant", "content": "hi there"},
+			{"role": "user", "content": "follow up"},
+		},
+	})
+	t2 := trace.Trace{
+		ID: "turn-2", TsStart: time.Date(2026, 11, 26, 10, 0, 5, 0, time.UTC),
+		TsEnd: time.Date(2026, 11, 26, 10, 0, 6, 0, time.UTC),
+		Client: "127.0.0.1:1234", Method: "POST", Path: "/v1/chat/completions",
+		Upstream: "http://new-api:3000", Status: 200,
+		Req:  trace.Body{Headers: trace.Headers{"Content-Type": {"application/json"}}, Body: json.RawMessage(b2)},
+		Resp: trace.Body{Headers: trace.Headers{"Content-Type": {"application/json"}, "X-Oneapi-Request-Id": {"20261126100005002"}}, Body: json.RawMessage(`{"id":"c2"}`)},
+	}
+	w.TrySend(writer.Record{Trace: t2, KeyHash: "dddddddd44444444"})
+	waitForRows(t, store, 2)
+
+	// 1) Look up turn-2 by new-api's request_id.
+	req, _ := http.NewRequest("GET", srv.URL+"/api/traces?upstream_request_id=20261126100005002", nil)
+	req.Header.Set("Authorization", "Bearer tok-test")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	var got map[string]any
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	rows := got["traces"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("expected 1 matching trace, got %d: %s", len(rows), body)
+	}
+	m := rows[0].(map[string]any)
+	if m["id"] != "turn-2" || m["upstream_request_id"] != "20261126100005002" || m["session_root_id"] != "turn-1" {
+		t.Fatalf("unexpected row: %v", m)
+	}
+
+	// 2) Follow session_root_id to fetch the entire 2-turn conversation.
+	req2, _ := http.NewRequest("GET", srv.URL+"/api/traces?session_root_id="+m["session_root_id"].(string), nil)
+	req2.Header.Set("Authorization", "Bearer tok-test")
+	resp2, err := http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp2.Body.Close()
+	var got2 map[string]any
+	body2, _ := io.ReadAll(resp2.Body)
+	_ = json.Unmarshal(body2, &got2)
+	if len(got2["traces"].([]any)) != 2 {
+		t.Fatalf("session lookup len = %d, want 2: %s", len(got2["traces"].([]any)), body2)
+	}
+}
+
+func TestListTracesFilterByClientIP(t *testing.T) {
+	srv, store, w, _ := newTestServer(t, "tok-test")
+
+	mk := func(id, client string) {
+		b, _ := json.Marshal(map[string]any{"model": "gpt-4o", "messages": []map[string]any{{"role": "user", "content": id}}})
+		w.TrySend(writer.Record{
+			Trace: trace.Trace{
+				ID: id, TsStart: time.Date(2026, 11, 26, 11, 0, 0, 0, time.UTC),
+				TsEnd: time.Date(2026, 11, 26, 11, 0, 1, 0, time.UTC),
+				Client: client, Method: "POST", Path: "/v1/chat/completions",
+				Upstream: "http://new-api:3000", Status: 200,
+				Req:  trace.Body{Headers: trace.Headers{"Content-Type": {"application/json"}}, Body: json.RawMessage(b)},
+				Resp: trace.Body{Headers: trace.Headers{"Content-Type": {"application/json"}}, Body: json.RawMessage(`{"id":"ok"}`)},
+			},
+			KeyHash: "eeeeeeee55555555",
+		})
+	}
+	mk("ip-1", "192.168.110.50:51001")
+	mk("ip-2", "192.168.110.50:51002")
+	mk("ip-3", "192.168.110.60:52001")
+	mk("ip-4", "10.0.0.1:40000")
+	waitForRows(t, store, 4)
+
+	// Exact IP query matches both ephemeral ports for 192.168.110.50.
+	req, _ := http.NewRequest("GET", srv.URL+"/api/traces?client=192.168.110.50", nil)
+	req.Header.Set("Authorization", "Bearer tok-test")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var got map[string]any
+	body, _ := io.ReadAll(resp.Body)
+	_ = json.Unmarshal(body, &got)
+	if len(got["traces"].([]any)) != 2 {
+		t.Fatalf("client=192.168.110.50 got %d traces, want 2: %s", len(got["traces"].([]any)), body)
+	}
+
+	// Prefix wildcard matches 192.168.110.* (3 traces).
+	req2, _ := http.NewRequest("GET", srv.URL+"/api/traces?client=192.168.110.*", nil)
+	req2.Header.Set("Authorization", "Bearer tok-test")
+	resp2, err := http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp2.Body.Close()
+	var got2 map[string]any
+	body2, _ := io.ReadAll(resp2.Body)
+	_ = json.Unmarshal(body2, &got2)
+	if len(got2["traces"].([]any)) != 3 {
+		t.Fatalf("client=192.168.110.* got %d traces, want 3: %s", len(got2["traces"].([]any)), body2)
+	}
+}
+
 // Avoid unused imports in this file when iterating.
 var _ = os.Open

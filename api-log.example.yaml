@@ -26,6 +26,13 @@ proxy:
   # Env: APILOG_PROXY_UPSTREAM
   # upstream: "http://localhost:7860"
 
+  # Forward client IP headers (X-Forwarded-For and X-Real-IP when absent) to
+  # the upstream gateway. Useful when deploying api-log in front of gateways
+  # such as new-api that rely on client IP for logging or rate limiting.
+  # Default false preserves the original X-Forwarded-For suppression behavior.
+  # Env: APILOG_PROXY_FORWARD_CLIENT_IP
+  # forward_client_ip: false
+
 # ---------------------------------------------------------------------------
 # api — the read API listener (separate port from the proxy). Auth uses the
 # bearer token at <data_dir>/admin_token, auto-generated on first run.

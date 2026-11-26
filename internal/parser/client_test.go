@@ -134,15 +134,62 @@ func TestExtractClient(t *testing.T) {
 			want:    ClientInfo{},
 		},
 		{
-			// Was previously curl/8.5.0; replaced after curl moved out of
-			// the null bucket into its own rule. python-requests is a
-			// genuine unknown UA that keeps the null-bucket assertion
-			// meaningful.
-			name: "none-unknown-ua",
+			name: "none-whitespace-ua",
+			headers: http.Header{
+				"User-Agent": {"   "},
+			},
+			want: ClientInfo{},
+		},
+		{
+			name: "generic-ua-python-requests",
 			headers: http.Header{
 				"User-Agent": {"python-requests/2.31.0"},
 			},
-			want: ClientInfo{},
+			want: ClientInfo{Kind: strPtr("python-requests"), Version: strPtr("2.31.0")},
+		},
+		{
+			name: "generic-ua-preserves-original-case",
+			headers: http.Header{
+				"User-Agent": {"CherryStudio/1.2.3 (Macintosh; arm64)"},
+			},
+			want: ClientInfo{Kind: strPtr("CherryStudio"), Version: strPtr("1.2.3")},
+		},
+		{
+			name: "generic-ua-bare-product-no-version",
+			headers: http.Header{
+				"User-Agent": {"undici"},
+			},
+			want: ClientInfo{Kind: strPtr("undici")},
+		},
+		{
+			name: "generic-ua-lowercase-header-key",
+			headers: http.Header{
+				"user-agent": {"python-httpx/0.27.2"},
+			},
+			want: ClientInfo{Kind: strPtr("python-httpx"), Version: strPtr("0.27.2")},
+		},
+		{
+			name: "official-openai-python-ua",
+			headers: http.Header{
+				"User-Agent":                  {"AsyncOpenAI/Python 1.58.0"},
+				"X-Stainless-Package-Version": {"1.58.0"},
+				"X-Stainless-Runtime":         {"python"},
+			},
+			want: ClientInfo{Kind: strPtr("openai-sdk-python"), Version: strPtr("1.58.0")},
+		},
+		{
+			name: "official-anthropic-js-ua",
+			headers: http.Header{
+				"User-Agent": {"Anthropic/JS 0.30.1"},
+			},
+			want: ClientInfo{Kind: strPtr("anthropic-sdk-ts"), Version: strPtr("0.30.1")},
+		},
+		{
+			name: "codex-cli-rs",
+			headers: http.Header{
+				"User-Agent": {"codex_cli_rs/0.20.0 (Linux; x86_64)"},
+			},
+			want: ClientInfo{Kind: strPtr("codex-cli"), Version: strPtr("0.20.0")},
 		},
 		{
 			name: "defensive-desktop-without-beta",

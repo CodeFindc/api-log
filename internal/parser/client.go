@@ -1,12 +1,13 @@
-// Client classification uses named header fields only, no body sniffing, and
-// a small taxonomy table instead of a general-purpose UA parser.
+// Client classification uses named header fields only, no body sniffing:
+// a specific taxonomy table for known LLM clients/SDKs first, followed by a
+// deterministic RFC 9110 User-Agent product-token fallback so arbitrary
+// clients carrying a User-Agent are not dropped into the NULL bucket.
 //
-// First match wins. ClientInfo zero value means "no rule matched".
+// First match wins. ClientInfo zero value means no client header was present.
 
 package parser
 
 import (
-	"net/http"
 	"strings"
 
 	"github.com/2nd1st/api-log/internal/trace"
@@ -20,20 +21,23 @@ type ClientInfo struct {
 	Version *string
 }
 
-// ExtractClient runs the taxonomy classifier against h. It never
+// ExtractClient runs the taxonomy classifier against h, falling back to the
+// leading User-Agent product token when no specific rule matches. It never
 // panics — a nil or empty header map yields the zero ClientInfo.
 func ExtractClient(h trace.Headers) ClientInfo {
-	hh := http.Header(h)
+	if len(h) == 0 {
+		return ClientInfo{}
+	}
 
 	// 1. claude-code-desktop: Anthropic-Client-Platform=desktop_app
 	//    AND Anthropic-Beta contains a claude-code-* token.
-	if strings.EqualFold(hh.Get("Anthropic-Client-Platform"), "desktop_app") &&
-		hasClaudeCodeBeta(hh.Get("Anthropic-Beta")) {
-		ver := strings.TrimSpace(hh.Get("Anthropic-Client-Version"))
+	if strings.EqualFold(headerGetFold(h, "Anthropic-Client-Platform"), "desktop_app") &&
+		hasClaudeCodeBeta(headerGetFold(h, "Anthropic-Beta")) {
+		ver := headerGetFold(h, "Anthropic-Client-Version")
 		return clientInfo("claude-code-desktop", ver)
 	}
 
-	ua := hh.Get("User-Agent")
+	ua := headerGetFold(h, "User-Agent")
 
 	// 2. claude-cli: UA ^claude-cli/
 	if ver, ok := uaSuffix(ua, "claude-cli/"); ok {
@@ -41,8 +45,8 @@ func ExtractClient(h trace.Headers) ClientInfo {
 	}
 
 	// 3-6. x-stainless-* SDK rules.
-	pkgVer := hh.Get("x-stainless-package-version")
-	runtime := strings.ToLower(strings.TrimSpace(hh.Get("x-stainless-runtime")))
+	pkgVer := headerGetFold(h, "x-stainless-package-version")
+	runtime := strings.ToLower(headerGetFold(h, "x-stainless-runtime"))
 	if pkgVer != "" {
 		pkg, ver := splitPackageVersion(pkgVer)
 		switch pkg {
@@ -63,6 +67,12 @@ func ExtractClient(h trace.Headers) ClientInfo {
 		}
 	}
 
+	// 6b. Official OpenAI / Anthropic SDK User-Agent shapes where
+	//     x-stainless-package-version carries a bare version without "pkg@".
+	if info, ok := matchOfficialSDKUA(ua); ok {
+		return info
+	}
+
 	// 7a. codex-tui: UA ^codex-tui/  (OpenAI's terminal UI for codex)
 	//      Must come BEFORE the codex-cli rule so the more specific prefix
 	//      wins.
@@ -70,9 +80,11 @@ func ExtractClient(h trace.Headers) ClientInfo {
 		return clientInfo("codex-tui", ver)
 	}
 
-	// 7b. codex-cli: UA ^codex/  (the older CLI; also catches alternative
-	//      packagings that didn't pick a more specific prefix).
+	// 7b. codex-cli: UA ^codex/ or ^codex_cli_rs/
 	if ver, ok := uaSuffix(ua, "codex/"); ok {
+		return clientInfo("codex-cli", ver)
+	}
+	if ver, ok := uaSuffix(ua, "codex_cli_rs/"); ok {
 		return clientInfo("codex-cli", ver)
 	}
 
@@ -105,7 +117,68 @@ func ExtractClient(h trace.Headers) ClientInfo {
 		return clientInfo("curl", ver)
 	}
 
-	return ClientInfo{}
+	// 12. Generic RFC 9110 User-Agent product-token fallback: preserve the
+	//     client's declared product name (and optional version) rather than
+	//     dropping recognized User-Agent headers to NULL.
+	return parseGenericUA(ua)
+}
+
+// matchOfficialSDKUA matches standard OpenAI and Anthropic SDK User-Agent
+// strings like "OpenAI/Python 1.55.0", "AsyncOpenAI/Python 1.55.0",
+// "OpenAI/JS 4.73.1", "Anthropic/Python 0.39.0", "Anthropic/JS 0.27.0".
+func matchOfficialSDKUA(ua string) (ClientInfo, bool) {
+	rules := []struct {
+		prefix string
+		kind   string
+	}{
+		{"OpenAI/Python", "openai-sdk-python"},
+		{"AsyncOpenAI/Python", "openai-sdk-python"},
+		{"OpenAI/JS", "openai-sdk-ts"},
+		{"OpenAI/TS", "openai-sdk-ts"},
+		{"Anthropic/Python", "anthropic-sdk-python"},
+		{"AsyncAnthropic/Python", "anthropic-sdk-python"},
+		{"Anthropic/JS", "anthropic-sdk-ts"},
+		{"Anthropic/TS", "anthropic-sdk-ts"},
+	}
+	for _, r := range rules {
+		if !strings.HasPrefix(ua, r.prefix) {
+			continue
+		}
+		rest := ua[len(r.prefix):]
+		if rest != "" && rest[0] != ' ' && rest[0] != '\t' && rest[0] != '/' {
+			continue
+		}
+		ver := strings.TrimSpace(strings.TrimPrefix(rest, "/"))
+		if i := strings.IndexAny(ver, " \t"); i >= 0 {
+			ver = ver[:i]
+		}
+		return clientInfo(r.kind, ver), true
+	}
+	return ClientInfo{}, false
+}
+
+// parseGenericUA extracts the leading product token (and optional "/version")
+// from an RFC 9110 User-Agent string, preserving the original casing of the
+// product name. Returns the zero ClientInfo when ua is empty or starts with
+// a comment/slash with no product name.
+func parseGenericUA(ua string) ClientInfo {
+	ua = strings.TrimSpace(ua)
+	if ua == "" || ua[0] == '(' {
+		return ClientInfo{}
+	}
+	tok := ua
+	if i := strings.IndexAny(tok, " \t"); i >= 0 {
+		tok = tok[:i]
+	}
+	if slash := strings.IndexByte(tok, '/'); slash >= 0 {
+		name := tok[:slash]
+		ver := tok[slash+1:]
+		if name == "" {
+			return ClientInfo{}
+		}
+		return clientInfo(name, ver)
+	}
+	return clientInfo(tok, "")
 }
 
 // uaSuffix returns the trimmed version substring after prefix (which

@@ -231,6 +231,16 @@ func parseExportFilters(r *http.Request) (sqlite.ListFilters, string, string) {
 	if v := q.Get("project"); v != "" {
 		f.Project = v
 	}
+	if v := q.Get("upstream_request_id"); v != "" {
+		f.UpstreamRequestID = v
+	}
+	if v := q.Get("client"); v != "" {
+		if strings.HasSuffix(v, "*") {
+			f.ClientPrefix = strings.TrimSuffix(v, "*")
+		} else {
+			f.Client = v
+		}
+	}
 	return f, "", ""
 }
 

@@ -325,6 +325,10 @@ func run() error {
 
 	innerTransport := http.DefaultTransport.(*http.Transport).Clone()
 	innerTransport.DisableCompression = true // ARCHITECTURE § 10.3
+	// Single-upstream proxy: DefaultTransport's MaxIdleConnsPerHost=2 causes
+	// frequent TCP churn under concurrent load to the upstream gateway.
+	innerTransport.MaxIdleConns = 256
+	innerTransport.MaxIdleConnsPerHost = 128
 
 	captureTransport := &proxy.CaptureTransport{
 		Inner:       innerTransport,
@@ -332,7 +336,9 @@ func run() error {
 		Meta:        reg,
 		OnDialError: ctrs.IncUpstreamDialErr,
 	}
-	rp := proxy.NewReverseProxy(upstreamURL, captureTransport)
+	rp := proxy.NewReverseProxyWithOpts(upstreamURL, captureTransport, proxy.Options{
+		ForwardClientIP: cfg.Proxy.ForwardClientIP,
+	})
 	// Hook the AFTER chain onto the reverse proxy. ModifyResponse runs
 	// after the upstream response is in hand but before the body is
 	// streamed to the client; the plumbing in plugin_wiring.go reads

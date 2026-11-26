@@ -376,6 +376,12 @@ func (w *Writer) appendOne(rec Record) {
 	// the SQLite column alone is the surface.
 	project := parser.ExtractProjectContext(parser.ExtractSystemPrompt(rec.Trace))
 
+	// Upstream request-ID extraction: deterministic copy of named response
+	// headers (X-Oneapi-Request-Id, X-Request-Id, Request-Id) for O(1)
+	// correlation from downstream gateway logs (e.g. new-api) back to traces
+	// and sessions. Rebuildable from JSONL resp.headers.
+	upstreamReqID := parser.ExtractUpstreamRequestID(rec.Trace.Resp.Headers)
+
 	// Media extraction runs after JSONL is on disk, so any failure here doesn't
 	// affect what was captured. The extractor itself logs WARN on per-file
 	// errors and returns whatever it managed to write; we never block on it.
@@ -433,6 +439,7 @@ func (w *Writer) appendOne(rec Record) {
 		name := project.Name
 		row.ClientProject = &name
 	}
+	row.UpstreamRequestID = upstreamReqID
 	prefix, _ := session.Build(rec.Trace.Path, sessionPrefixBody(rec.Trace))
 	sqlStart := time.Now()
 	if err := w.store.AppendTrace(row, prefix); err != nil {

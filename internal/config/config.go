@@ -108,8 +108,9 @@ type PluginsConfig struct {
 }
 
 type ProxyConfig struct {
-	Listen   string `yaml:"listen"`
-	Upstream string `yaml:"upstream"`
+	Listen          string `yaml:"listen"`
+	Upstream        string `yaml:"upstream"`
+	ForwardClientIP bool   `yaml:"forward_client_ip"`
 }
 
 type APIConfig struct {
@@ -262,6 +263,14 @@ func applyEnv(cfg *Config) error {
 	bindings := []envBinding{
 		{"APILOG_PROXY_LISTEN", func(c *Config, v string) error { c.Proxy.Listen = v; return nil }},
 		{"APILOG_PROXY_UPSTREAM", func(c *Config, v string) error { c.Proxy.Upstream = v; return nil }},
+		{"APILOG_PROXY_FORWARD_CLIENT_IP", func(c *Config, v string) error {
+			b, err := envBool(v)
+			if err != nil {
+				return err
+			}
+			c.Proxy.ForwardClientIP = b
+			return nil
+		}},
 		{"APILOG_API_LISTEN", func(c *Config, v string) error { c.API.Listen = v; return nil }},
 		{"APILOG_API_EXPORT_BYTE_HARDCAP", func(c *Config, v string) error {
 			n, err := envInt64(v)

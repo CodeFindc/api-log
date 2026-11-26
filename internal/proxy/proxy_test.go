@@ -152,3 +152,47 @@ func TestReverseProxyForwardsBodyEvenWhenSinkAbsent(t *testing.T) {
 		t.Errorf("response without sinks = %q, want ack:PAYLOAD", got)
 	}
 }
+
+func TestReverseProxyForwardClientIP(t *testing.T) {
+	var gotXFF, gotRealIP string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotXFF = r.Header.Get("X-Forwarded-For")
+		gotRealIP = r.Header.Get("X-Real-IP")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+	u, _ := url.Parse(backend.URL)
+
+	rp := NewReverseProxyWithOpts(u, http.DefaultTransport, Options{ForwardClientIP: true})
+	front := httptest.NewServer(rp)
+	defer front.Close()
+
+	// 1. Direct client (no incoming XFF / X-Real-IP): proxy appends peer IP to XFF and populates X-Real-IP.
+	resp, err := http.Get(front.URL + "/v1/chat/completions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if gotXFF == "" {
+		t.Errorf("expected X-Forwarded-For to be populated when ForwardClientIP=true, got empty")
+	}
+	if gotRealIP == "" {
+		t.Errorf("expected X-Real-IP to be populated when ForwardClientIP=true, got empty")
+	}
+
+	// 2. Behind upstream proxy (incoming XFF + X-Real-IP): preserves chain and existing X-Real-IP.
+	req, _ := http.NewRequest(http.MethodGet, front.URL+"/v1/chat/completions", nil)
+	req.Header.Set("X-Forwarded-For", "203.0.113.10")
+	req.Header.Set("X-Real-IP", "203.0.113.10")
+	resp2, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp2.Body.Close()
+	if !strings.HasPrefix(gotXFF, "203.0.113.10, ") {
+		t.Errorf("X-Forwarded-For = %q, want prefix %q", gotXFF, "203.0.113.10, ")
+	}
+	if gotRealIP != "203.0.113.10" {
+		t.Errorf("X-Real-IP = %q, want preserved 203.0.113.10", gotRealIP)
+	}
+}

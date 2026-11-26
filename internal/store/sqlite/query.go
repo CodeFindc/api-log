@@ -21,10 +21,13 @@ type ListFilters struct {
 	Model         string    // exact match if set
 	Path          string    // exact match if set
 	PathPrefix    string    // matched as `LIKE <prefix>%`; mutually exclusive with Path
-	KeyHashPrefix string    // accepts 8- or 16-char prefix; matches by LIKE
-	SessionRootID string    // exact match if set
-	Project       string    // exact match on client_project if set
-	Limit         int       // 1..500; <=0 means default 100
+	KeyHashPrefix     string    // accepts 8- or 16-char prefix; matches by LIKE
+	SessionRootID     string    // exact match if set
+	Project           string    // exact match on client_project if set
+	UpstreamRequestID string    // exact match on upstream_request_id if set
+	Client            string    // exact client IP match (auto-matches bare IP and IP:port / [IP]:port)
+	ClientPrefix      string    // matched as `LIKE <prefix>%`; mutually exclusive with Client
+	Limit             int       // 1..500; <=0 means default 100
 
 	// Cursor is opaque base64 of "<ts_start_ms>:<id>"; rows strictly older
 	// than the cursor (ts_start DESC, id DESC ordering) are returned.
@@ -227,7 +230,8 @@ const selectColumns = `
 	media_count,
 	cached_tokens, cache_creation_tokens, reasoning_tokens,
 	client_kind, client_version,
-	client_project
+	client_project,
+	upstream_request_id
 `
 
 func scanRow(rs rowScanner) (Row, error) {
@@ -254,6 +258,7 @@ func scanRow(rs rowScanner) (Row, error) {
 		clientKind          sql.NullString
 		clientVersion       sql.NullString
 		clientProject       sql.NullString
+		upstreamRequestID   sql.NullString
 	)
 	err := rs.Scan(
 		&r.ID, &tsStartMs, &tsEndMs, &r.Client, &r.Method, &r.Path, &r.Upstream, &r.Status,
@@ -266,6 +271,7 @@ func scanRow(rs rowScanner) (Row, error) {
 		&cachedTokens, &cacheCreationTokens, &reasoningTokens,
 		&clientKind, &clientVersion,
 		&clientProject,
+		&upstreamRequestID,
 	)
 	if err != nil {
 		return Row{}, err
@@ -337,6 +343,10 @@ func scanRow(rs rowScanner) (Row, error) {
 	if clientProject.Valid {
 		v := clientProject.String
 		r.ClientProject = &v
+	}
+	if upstreamRequestID.Valid {
+		v := upstreamRequestID.String
+		r.UpstreamRequestID = &v
 	}
 	return r, nil
 }

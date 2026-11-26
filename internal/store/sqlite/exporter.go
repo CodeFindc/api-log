@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"fmt"
+	"net"
 	"strings"
 )
 
@@ -211,6 +212,35 @@ func buildListConds(filters ListFilters) ([]string, []any) {
 		// filter (the default) skips this branch entirely.
 		conds = append(conds, "client_project = ?")
 		args = append(args, filters.Project)
+	}
+	if filters.UpstreamRequestID != "" {
+		conds = append(conds, "upstream_request_id = ?")
+		args = append(args, filters.UpstreamRequestID)
+	}
+	if filters.Client != "" {
+		if ip := net.ParseIP(filters.Client); ip != nil {
+			// Match both bare IP (from edge headers) and IP:port / [IP]:port
+			// (from r.RemoteAddr on direct connections) using index-friendly
+			// range bounds (';' is ASCII ':' + 1).
+			if ip.To4() != nil {
+				lo := filters.Client + ":"
+				hi := filters.Client + ";"
+				conds = append(conds, "(client = ? OR (client >= ? AND client < ?))")
+				args = append(args, filters.Client, lo, hi)
+			} else {
+				lo := "[" + filters.Client + "]:"
+				hi := "[" + filters.Client + "];"
+				conds = append(conds, "(client = ? OR (client >= ? AND client < ?))")
+				args = append(args, filters.Client, lo, hi)
+			}
+		} else {
+			conds = append(conds, "client = ?")
+			args = append(args, filters.Client)
+		}
+	} else if filters.ClientPrefix != "" {
+		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(filters.ClientPrefix)
+		conds = append(conds, `client LIKE ? ESCAPE '\'`)
+		args = append(args, esc+"%")
 	}
 	return conds, args
 }
