@@ -1,0 +1,419 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "api-log Read & Management API",
+    "version": "0.1.3",
+    "description": "Transparent LLM recording proxy read & runtime management API. All `/api/*` endpoints require `Authorization: Bearer <admin_token>` (from `<data_dir>/admin_token`). Click **Authorize** to set your token."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Current api-log API server"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Admin bearer token stored at `<data_dir>/admin_token`."
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": { "type": "string" },
+          "param": { "type": "string" },
+          "detail": { "type": "string" }
+        },
+        "required": ["error"]
+      },
+      "TraceRow": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "Trace ULID" },
+          "ts_start": { "type": "string", "format": "date-time" },
+          "ts_end": { "type": "string", "format": "date-time" },
+          "client": { "type": "string", "description": "Client IP or IP:port" },
+          "method": { "type": "string" },
+          "path": { "type": "string" },
+          "upstream": { "type": "string" },
+          "status": { "type": "integer" },
+          "model": { "type": "string", "nullable": true },
+          "stream": { "type": "boolean", "nullable": true },
+          "prompt_tokens": { "type": "integer", "nullable": true },
+          "completion_tokens": { "type": "integer", "nullable": true },
+          "total_tokens": { "type": "integer", "nullable": true },
+          "cached_tokens": { "type": "integer", "nullable": true },
+          "cache_creation_tokens": { "type": "integer", "nullable": true },
+          "reasoning_tokens": { "type": "integer", "nullable": true },
+          "finish_reason": { "type": "string", "nullable": true },
+          "client_kind": { "type": "string", "nullable": true },
+          "client_version": { "type": "string", "nullable": true },
+          "client_project": { "type": "string", "nullable": true },
+          "upstream_request_id": { "type": "string", "nullable": true, "description": "Extracted from X-Oneapi-Request-Id / X-Request-Id / Request-Id" },
+          "key_hash": { "type": "string" },
+          "parent_id": { "type": "string", "nullable": true },
+          "session_root_id": { "type": "string" },
+          "disconnected": { "type": "boolean" },
+          "truncated_req": { "type": "boolean" },
+          "truncated_resp": { "type": "boolean" },
+          "media_count": { "type": "integer" },
+          "jsonl_path": { "type": "string" },
+          "jsonl_offset": { "type": "integer" }
+        }
+      },
+      "SessionSummary": {
+        "type": "object",
+        "properties": {
+          "session_root_id": { "type": "string" },
+          "n_turns": { "type": "integer" },
+          "first_ts": { "type": "string", "format": "date-time" },
+          "last_ts": { "type": "string", "format": "date-time" },
+          "last_path": { "type": "string" },
+          "last_status": { "type": "integer" },
+          "last_model": { "type": "string" },
+          "distinct_key_count": { "type": "integer" },
+          "ok_count": { "type": "integer" },
+          "err_count": { "type": "integer" }
+        }
+      },
+      "MediaConfig": {
+        "type": "object",
+        "properties": {
+          "save_attachments": { "type": "boolean" },
+          "source": { "type": "string", "enum": ["yaml", "override"] }
+        },
+        "required": ["save_attachments"]
+      },
+      "RetentionConfig": {
+        "type": "object",
+        "properties": {
+          "max_bytes": { "type": "integer", "format": "int64", "description": "Byte cap (0 disables)" },
+          "max_age_days": { "type": "integer", "description": "Age cap in days (0 disables)" },
+          "warn_at_percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "source": { "type": "string", "enum": ["yaml", "override"] }
+        }
+      },
+      "PluginInstance": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string" },
+          "id": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "config": { "type": "object", "additionalProperties": true }
+        },
+        "required": ["type", "id", "enabled"]
+      }
+    }
+  },
+  "paths": {
+    "/": {
+      "get": {
+        "tags": ["System"],
+        "summary": "Root service pointer",
+        "responses": {
+          "200": { "description": "Service metadata JSON" }
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": ["System"],
+        "summary": "Liveness, counters, viewer and storage status",
+        "responses": {
+          "200": { "description": "Health snapshot" }
+        }
+      }
+    },
+    "/api/traces": {
+      "get": {
+        "tags": ["Traces"],
+        "summary": "List traces (paginated)",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "since", "in": "query", "schema": { "type": "string", "format": "date-time" }, "description": "RFC3339 lower bound (ts_start >= since)" },
+          { "name": "until", "in": "query", "schema": { "type": "string", "format": "date-time" }, "description": "RFC3339 upper bound (ts_start < until)" },
+          { "name": "status", "in": "query", "schema": { "type": "string" }, "description": "Exact status code (e.g. 200) or bucket (2xx, 4xx, 5xx)" },
+          { "name": "model", "in": "query", "schema": { "type": "string" }, "description": "Exact model name" },
+          { "name": "path", "in": "query", "schema": { "type": "string" }, "description": "Exact path or prefix ending with * (e.g. /v1/*)" },
+          { "name": "key_hash", "in": "query", "schema": { "type": "string" }, "description": "8- or 16-char hex key_hash prefix" },
+          { "name": "session_root_id", "in": "query", "schema": { "type": "string" }, "description": "Exact session root ULID" },
+          { "name": "project", "in": "query", "schema": { "type": "string" }, "description": "Exact client_project match" },
+          { "name": "upstream_request_id", "in": "query", "schema": { "type": "string" }, "description": "Exact upstream request ID (e.g. new-api X-Oneapi-Request-Id)" },
+          { "name": "client", "in": "query", "schema": { "type": "string" }, "description": "Client IP (matches bare IP and IP:port) or subnet prefix ending with * (e.g. 192.168.110.*)" },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 } },
+          { "name": "cursor", "in": "query", "schema": { "type": "string" }, "description": "Opaque next_cursor from previous page" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated trace list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "traces": { "type": "array", "items": { "$ref": "#/components/schemas/TraceRow" } },
+                    "next_cursor": { "type": "string", "nullable": true }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid query parameter", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
+    "/api/traces/{id}": {
+      "get": {
+        "tags": ["Traces"],
+        "summary": "Get full trace detail (SQLite row + JSONL payload)",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Row metadata and full JSONL trace object",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "row": { "$ref": "#/components/schemas/TraceRow" },
+                    "trace": { "type": "object", "additionalProperties": true }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Trace not found" }
+        }
+      }
+    },
+    "/api/traces/{id}/replay": {
+      "get": {
+        "tags": ["Traces"],
+        "summary": "Replay recorded SSE stream",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "speed", "in": "query", "schema": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "default": 1 } },
+          { "name": "nodelay", "in": "query", "schema": { "type": "string", "enum": ["1", "true"] } }
+        ],
+        "responses": {
+          "200": { "description": "text/event-stream SSE replay" },
+          "400": { "description": "not_streaming or invalid_param" },
+          "404": { "description": "Trace not found" }
+        }
+      }
+    },
+    "/api/sessions": {
+      "get": {
+        "tags": ["Sessions"],
+        "summary": "List aggregated conversation sessions",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 } },
+          { "name": "since", "in": "query", "schema": { "type": "string", "format": "date-time" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session summaries ordered by last_ts DESC",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sessions": { "type": "array", "items": { "$ref": "#/components/schemas/SessionSummary" } }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/export": {
+      "get": {
+        "tags": ["Export"],
+        "summary": "Stream matching traces as a ZIP bundle",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "since", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "until", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "status", "in": "query", "schema": { "type": "string" } },
+          { "name": "model", "in": "query", "schema": { "type": "string" } },
+          { "name": "path", "in": "query", "schema": { "type": "string" } },
+          { "name": "key_hash", "in": "query", "schema": { "type": "string" } },
+          { "name": "session_root_id", "in": "query", "schema": { "type": "string" } },
+          { "name": "project", "in": "query", "schema": { "type": "string" } },
+          { "name": "upstream_request_id", "in": "query", "schema": { "type": "string" } },
+          { "name": "client", "in": "query", "schema": { "type": "string" } },
+          { "name": "all", "in": "query", "schema": { "type": "string", "enum": ["1"] }, "description": "Bypass 50,000-row hard cap" },
+          { "name": "bytes_all", "in": "query", "schema": { "type": "string", "enum": ["1"] }, "description": "Bypass 2 GiB source byte cap" }
+        ],
+        "responses": {
+          "200": { "description": "application/zip stream" },
+          "413": { "description": "Export exceeds row or byte cap" }
+        }
+      }
+    },
+    "/api/media/{trace_id}/{idx}": {
+      "get": {
+        "tags": ["Media"],
+        "summary": "Download extracted media attachment",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "trace_id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "idx", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 0 } }
+        ],
+        "responses": {
+          "200": { "description": "Binary media attachment" },
+          "404": { "description": "Trace or media attachment not found" }
+        }
+      }
+    },
+    "/api/config/media": {
+      "get": {
+        "tags": ["Config"],
+        "summary": "Get media extraction toggle",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Current media config", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MediaConfig" } } } }
+        }
+      },
+      "put": {
+        "tags": ["Config"],
+        "summary": "Update media extraction toggle at runtime",
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "save_attachments": { "type": "boolean" } },
+                "required": ["save_attachments"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated media config", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MediaConfig" } } } }
+        }
+      }
+    },
+    "/api/config/retention": {
+      "get": {
+        "tags": ["Config"],
+        "summary": "Get storage retention settings",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Current retention config", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RetentionConfig" } } } },
+          "503": { "description": "Storage coordinator disabled" }
+        }
+      },
+      "put": {
+        "tags": ["Config"],
+        "summary": "Update storage retention settings at runtime",
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RetentionConfig" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated retention config", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RetentionConfig" } } } }
+        }
+      }
+    },
+    "/api/plugins/types": {
+      "get": {
+        "tags": ["Plugins"],
+        "summary": "List built-in v2 plugin types and schemas",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Plugin type descriptors" }
+        }
+      }
+    },
+    "/api/config/plugins": {
+      "get": {
+        "tags": ["Plugins"],
+        "summary": "Get effective v2 plugin instance list",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Effective plugin instances" }
+        }
+      },
+      "put": {
+        "tags": ["Plugins"],
+        "summary": "Replace v2 plugin instance list and hot-reload",
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "instances": { "type": "array", "items": { "$ref": "#/components/schemas/PluginInstance" } }
+                },
+                "required": ["instances"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Reloaded plugin instances" },
+          "400": { "description": "Validation error" },
+          "500": { "description": "Reload failed (rolled back)" }
+        }
+      },
+      "delete": {
+        "tags": ["Plugins"],
+        "summary": "Clear plugin runtime overrides and revert to YAML defaults",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Overrides cleared" }
+        }
+      }
+    },
+    "/api/config/plugins/{id}": {
+      "put": {
+        "tags": ["Plugins"],
+        "summary": "Patch a single v2 plugin instance and hot-reload",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type": { "type": "string" },
+                  "enabled": { "type": "boolean" },
+                  "config": { "type": "object", "additionalProperties": true }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Patched plugin instance" },
+          "404": { "description": "Instance or override list not found" }
+        }
+      }
+    }
+  }
+}

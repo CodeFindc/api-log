@@ -180,3 +180,36 @@ func TestForwardClientIPConfig(t *testing.T) {
 		t.Fatal("Load() with bad APILOG_PROXY_FORWARD_CLIENT_IP should error")
 	}
 }
+
+func TestSwaggerEnabledConfig(t *testing.T) {
+	if !Defaults().API.SwaggerEnabled {
+		t.Fatal("API.SwaggerEnabled default = false, want true")
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "api-log.yaml")
+	if err := os.WriteFile(path, []byte("api:\n  swagger_enabled: false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if c.API.SwaggerEnabled {
+		t.Error("API.SwaggerEnabled = true, want false (yaml)")
+	}
+
+	t.Setenv("APILOG_API_SWAGGER_ENABLED", "true")
+	c2, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load with env override: %v", err)
+	}
+	if !c2.API.SwaggerEnabled {
+		t.Error("API.SwaggerEnabled = false, want true (env override)")
+	}
+
+	t.Setenv("APILOG_API_SWAGGER_ENABLED", "notabool")
+	if _, err := Load(""); err == nil {
+		t.Fatal("Load() with bad APILOG_API_SWAGGER_ENABLED should error")
+	}
+}

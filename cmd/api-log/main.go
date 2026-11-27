@@ -615,6 +615,7 @@ func run() error {
 		YAMLPlugins:      yamlV2Plugins,
 		ViewerHost:       viewerHost,
 		ViewerPublicPath: viewerCfg.PublicPath,
+		SwaggerEnabled:   cfg.API.SwaggerEnabled,
 	})
 	apiSrv := &http.Server{
 		Addr:              cfg.API.Listen,

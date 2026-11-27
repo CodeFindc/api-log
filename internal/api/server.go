@@ -100,6 +100,10 @@ type Deps struct {
 	// without coupling internal/api to viewerhost's accessor surface.
 	// Empty defaults to "/viewer" at registration time.
 	ViewerPublicPath string
+
+	// SwaggerEnabled mounts the embedded offline Swagger UI + OpenAPI
+	// spec at /docs/ when true. Controlled by APILOG_API_SWAGGER_ENABLED.
+	SwaggerEnabled bool
 }
 
 // NewMux returns an http.Handler ready to mount on the API listener.
@@ -151,6 +155,10 @@ func NewMux(deps Deps) http.Handler {
 			prefix = "/viewer"
 		}
 		mux.Handle("GET "+prefix+"/", deps.ViewerHost.Handler())
+	}
+
+	if deps.SwaggerEnabled {
+		registerSwaggerRoutes(mux)
 	}
 
 	return recoverMW(gzipMW(mux))

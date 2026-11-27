@@ -126,6 +126,11 @@ type APIConfig struct {
 	// field overrides that default. Env var:
 	// APILOG_API_EXPORT_BYTE_HARDCAP.
 	ExportByteHardCap int64 `yaml:"export_byte_hardcap"`
+
+	// SwaggerEnabled controls whether the offline embedded Swagger UI
+	// and OpenAPI 3.0 spec are mounted at /docs/. Default true; disable
+	// via APILOG_API_SWAGGER_ENABLED=false or `api.swagger_enabled: false`.
+	SwaggerEnabled bool `yaml:"swagger_enabled"`
 }
 
 type StorageConfig struct {
@@ -172,7 +177,8 @@ func Defaults() Config {
 			Upstream: "http://localhost:7860",
 		},
 		API: APIConfig{
-			Listen: ":7862",
+			Listen:         ":7862",
+			SwaggerEnabled: true,
 		},
 		Storage: StorageConfig{
 			DataDir:         "./data",
@@ -278,6 +284,14 @@ func applyEnv(cfg *Config) error {
 				return err
 			}
 			c.API.ExportByteHardCap = n
+			return nil
+		}},
+		{"APILOG_API_SWAGGER_ENABLED", func(c *Config, v string) error {
+			b, err := envBool(v)
+			if err != nil {
+				return err
+			}
+			c.API.SwaggerEnabled = b
 			return nil
 		}},
 		{"APILOG_STORAGE_DATA_DIR", func(c *Config, v string) error { c.Storage.DataDir = v; return nil }},

@@ -49,7 +49,7 @@
 Authorization: Bearer <admin_token>
 ```
 
-* 免鉴权接口：`GET /`、`GET /healthz` 以及可选托管前端 `GET /viewer/`（前端静态资源免鉴权，但其内部调用 `/api/*` 仍需 Bearer Token）。
+* 免鉴权接口：`GET /`、`GET /healthz`、内置离线 Swagger 文档 `GET /docs/`（及 `/docs/openapi.json`，通过 `APILOG_API_SWAGGER_ENABLED=true|false` 开关，默认开启）以及可选托管前端 `GET /viewer/`（前端静态资源免鉴权，但其内部调用 `/api/*` 仍需 Bearer Token）。
 * 鉴权失败返回 `401 Unauthorized`：
   ```json
   {"error": "unauthorized"}

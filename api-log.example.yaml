@@ -50,6 +50,11 @@ api:
   # Env: APILOG_API_EXPORT_BYTE_HARDCAP
   # export_byte_hardcap: 0
 
+  # Mount offline embedded Swagger UI + OpenAPI 3.0 spec at /docs/.
+  # Set to false to disable the /docs/ routes completely.
+  # Env: APILOG_API_SWAGGER_ENABLED
+  # swagger_enabled: true
+
 # ---------------------------------------------------------------------------
 # storage — on-disk JSONL + SQLite layout, body-size guards, and the in-memory
 # fan-out channel sizes between capture and the writer goroutine.
