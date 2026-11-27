@@ -136,33 +136,60 @@ func (s *Store) ListSessions(since time.Time, limit int) ([]SessionSummary, erro
 	if limit > 500 {
 		limit = 500
 	}
-	conds := ""
-	args := []any{}
+	whereClause := ""
+	args := make([]any, 0, 2)
 	if !since.IsZero() {
-		conds = "HAVING MAX(ts_start) >= ?"
+		whereClause = "WHERE ts_start >= ?"
 		args = append(args, unixMs(since))
 	}
-	// Subquery picks the latest trace per session so we can carry its
-	// path/status/model into the summary. Cheaper than a window in
-	// SQLite for our row counts.
-	q := `
-		SELECT
-		  t.session_root_id,
-		  COUNT(*) AS n_turns,
-		  MIN(t.ts_start) AS first_ts,
-		  MAX(t.ts_start) AS last_ts,
-		  COUNT(DISTINCT t.key_hash) AS keys,
-		  SUM(CASE WHEN t.status >= 200 AND t.status < 300 THEN 1 ELSE 0 END) AS ok,
-		  SUM(CASE WHEN t.status >= 400 THEN 1 ELSE 0 END) AS errs,
-		  (SELECT t2.path FROM traces t2 WHERE t2.session_root_id = t.session_root_id ORDER BY ts_start DESC LIMIT 1) AS last_path,
-		  (SELECT t2.status FROM traces t2 WHERE t2.session_root_id = t.session_root_id ORDER BY ts_start DESC LIMIT 1) AS last_status,
-		  (SELECT COALESCE(t2.model, '') FROM traces t2 WHERE t2.session_root_id = t.session_root_id ORDER BY ts_start DESC LIMIT 1) AS last_model
-		FROM traces t
-		GROUP BY t.session_root_id
-		` + conds + `
-		ORDER BY last_ts DESC
-		LIMIT ?`
 	args = append(args, limit)
+	// Two-stage CTE:
+	//  1. recent_sessions narrows to at most `limit` session_root_ids
+	//     ordered by last_ts DESC (uses idx_ts when `since` is set, or
+	//     covering index idx_session_root_ts otherwise).
+	//  2. agg computes per-session stats and resolves the latest trace ID
+	//     ONLY for those <= limit sessions via idx_session_root_ts, then
+	//     joins traces once by primary key to fetch path/status/model.
+	q := `
+		WITH recent_sessions AS (
+			SELECT session_root_id, MAX(ts_start) AS last_ts
+			FROM traces
+			` + whereClause + `
+			GROUP BY session_root_id
+			ORDER BY last_ts DESC
+			LIMIT ?
+		),
+		agg AS (
+			SELECT
+			  t.session_root_id,
+			  COUNT(*) AS n_turns,
+			  MIN(t.ts_start) AS first_ts,
+			  MAX(t.ts_start) AS last_ts,
+			  COUNT(DISTINCT t.key_hash) AS keys,
+			  SUM(CASE WHEN t.status >= 200 AND t.status < 300 THEN 1 ELSE 0 END) AS ok,
+			  SUM(CASE WHEN t.status >= 400 THEN 1 ELSE 0 END) AS errs,
+			  (SELECT t2.id FROM traces t2
+			   WHERE t2.session_root_id = t.session_root_id
+			   ORDER BY t2.ts_start DESC, t2.id DESC
+			   LIMIT 1) AS last_id
+			FROM recent_sessions rs
+			JOIN traces t ON t.session_root_id = rs.session_root_id
+			GROUP BY t.session_root_id
+		)
+		SELECT
+		  agg.session_root_id,
+		  agg.n_turns,
+		  agg.first_ts,
+		  agg.last_ts,
+		  agg.keys,
+		  agg.ok,
+		  agg.errs,
+		  latest.path AS last_path,
+		  latest.status AS last_status,
+		  COALESCE(latest.model, '') AS last_model
+		FROM agg
+		LEFT JOIN traces latest ON latest.id = agg.last_id
+		ORDER BY agg.last_ts DESC`
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list sessions: %w", err)

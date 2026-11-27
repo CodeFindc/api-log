@@ -222,6 +222,9 @@ CREATE INDEX IF NOT EXISTS idx_jsonl_path     ON traces(jsonl_path);
 	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_client_ts ON traces(client, ts_start DESC)"); err != nil {
 		return fmt.Errorf("create idx_client_ts: %w", err)
 	}
+	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_session_root_ts ON traces(session_root_id, ts_start DESC, id DESC)"); err != nil {
+		return fmt.Errorf("create idx_session_root_ts: %w", err)
+	}
 	return nil
 }
 

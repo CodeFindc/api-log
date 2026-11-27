@@ -11,7 +11,6 @@ package writer
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -664,14 +663,8 @@ func compressInPlace(coord *storage.Coordinator, bucket storage.FileID, path str
 	if err != nil {
 		return err
 	}
-	gz := newGzWriter(dst)
-	if _, err := io.Copy(gz, src); err != nil {
-		_ = gz.Close()
-		_ = dst.Close()
-		_ = os.Remove(gzPath)
-		return err
-	}
-	if err := gz.Close(); err != nil {
+	entries, err := compressChunkedGzip(src, dst, gzIndexChunkBytes)
+	if err != nil {
 		_ = dst.Close()
 		_ = os.Remove(gzPath)
 		return err
@@ -680,6 +673,15 @@ func compressInPlace(coord *storage.Coordinator, bucket storage.FileID, path str
 		_ = os.Remove(gzPath)
 		return err
 	}
+	// Best-effort sidecar index for fast random-access seeking in the read
+	// API. Failure here is non-fatal: readJSONLFromGz falls back to
+	// sequential decompression when .idx is absent.
+	if err := writeGzIndex(gzPath+".idx", entries); err != nil {
+		slog.Warn("gzip index write failed", "path", gzPath+".idx", "err", err)
+	}
+	// Close src before os.Remove(path) so Windows does not reject the
+	// removal with "being used by another process".
+	_ = src.Close()
 	if err := os.Remove(path); err != nil {
 		// gzip succeeded but original removal failed; not fatal —
 		// next startup will rerun and overwrite the .gz.

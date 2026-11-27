@@ -105,31 +105,45 @@
           .slice()
           .sort((a: any, b: any) => a.ts_start.localeCompare(b.ts_start));
 
-        const entries: SessionEntry[] = [];
-        let added = 0;
-        for (let i = 0; i < traceRows.length; i++) {
-          if (cancelled) return;
-          const tRow = traceRows[i];
-          const dr = await authFetch(`api/traces/${tRow.id}`);
-          if (!dr.ok) continue;
-          const dj = await dr.json();
-          const tb: TraceBlob = (dj.trace ?? {}) as TraceBlob;
-          let entryBlocks = adapt(tRow.path, tb);
-          // For non-first traces the request side is prior history we
-          // already showed via the first trace; keep response-side blocks
-          // only. The first trace contributes its full timeline.
-          if (i !== 0) {
-            entryBlocks = entryBlocks.filter((b) => b.source.side === 'resp');
+        const targetRows = traceRows.slice(0, 30);
+        const results: Array<SessionEntry | null> = new Array(targetRows.length).fill(null);
+        const CONCURRENCY = 6;
+        let nextIdx = 0;
+
+        async function worker() {
+          while (!cancelled) {
+            const i = nextIdx++;
+            if (i >= targetRows.length) return;
+            const tRow = targetRows[i];
+            let tb: TraceBlob;
+            if (tRow.id === row.id) {
+              // Reuse the already-loaded trace for the currently selected row.
+              tb = trace;
+            } else {
+              const dr = await authFetch(`api/traces/${tRow.id}`);
+              if (cancelled || !dr.ok) continue;
+              const dj = await dr.json();
+              tb = (dj.trace ?? {}) as TraceBlob;
+            }
+            let entryBlocks = adapt(tRow.path, tb);
+            // For non-first traces the request side is prior history we
+            // already showed via the first trace; keep response-side blocks
+            // only. The first trace contributes its full timeline.
+            if (i !== 0) {
+              entryBlocks = entryBlocks.filter((b) => b.source.side === 'resp');
+            }
+            results[i] = {
+              traceId: tRow.id,
+              tsStart: tRow.ts_start,
+              blocks: entryBlocks,
+            };
           }
-          entries.push({
-            traceId: tRow.id,
-            tsStart: tRow.ts_start,
-            blocks: entryBlocks,
-          });
-          added++;
-          if (added >= 30) break;
         }
+
+        const workerCount = Math.min(CONCURRENCY, targetRows.length);
+        await Promise.all(Array.from({ length: workerCount }, () => worker()));
         if (cancelled) return;
+        const entries = results.filter((e): e is SessionEntry => e !== null);
         transcript = { kind: 'ready', entries };
       } catch (e: any) {
         if (cancelled) return;

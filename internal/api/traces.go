@@ -76,13 +76,23 @@ func getTrace(deps Deps) http.Handler {
 		}
 
 		// Compose the response: row metadata + the full trace JSON line.
-		// We embed the parsed line as `trace` so the caller sees both
-		// SQLite columns and the original JSONL payload in one shot.
-		body := map[string]any{
-			"row":   rowToJSON(row),
-			"trace": json.RawMessage(line), // pre-parsed for the consumer
+		// Marshal only the tiny SQLite row (~1 KB) and stream the already-
+		// serialized JSONL line directly instead of passing json.RawMessage
+		// through json.Encoder, which would re-parse/compact the entire
+		// multi-MB payload and double peak memory allocation.
+		rowBytes, err := json.Marshal(rowToJSON(row))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "server_error")
+			return
 		}
-		writeJSON(w, http.StatusOK, body)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"row":`))
+		_, _ = w.Write(rowBytes)
+		_, _ = w.Write([]byte(`,"trace":`))
+		_, _ = w.Write(line)
+		_, _ = w.Write([]byte("}\n"))
 	})
 }
 

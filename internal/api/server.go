@@ -153,7 +153,7 @@ func NewMux(deps Deps) http.Handler {
 		mux.Handle("GET "+prefix+"/", deps.ViewerHost.Handler())
 	}
 
-	return recoverMW(mux)
+	return recoverMW(gzipMW(mux))
 }
 
 // recoverMW catches handler panics so a nil-deref in a single request

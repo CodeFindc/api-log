@@ -201,12 +201,12 @@ func (c *Coordinator) deleteIfIdle(ctx context.Context, fid FileID) (bool, error
 		return false, fmt.Errorf("stat for delete: %w", err)
 	}
 
-	// Remove both `.jsonl` and `.jsonl.gz` forms — handles all three
-	// states (plain only, gz only, both during rotation window) in
-	// one shot. fs.ErrNotExist is the "already gone" success case.
+	// Remove `.jsonl`, `.jsonl.gz`, and optional `.jsonl.gz.idx` sidecar —
+	// handles all states (plain only, gz only, both during rotation window)
+	// in one shot. fs.ErrNotExist is the "already gone" success case.
 	plainPath := fid.CanonicalPath()
 	gzPath := plainPath + ".gz"
-	for _, path := range []string{plainPath, gzPath} {
+	for _, path := range []string{plainPath, gzPath, gzPath + ".idx"} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return false, fmt.Errorf("remove %s: %w", path, err)
 		}
