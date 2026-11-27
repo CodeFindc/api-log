@@ -61,9 +61,9 @@
 </script>
 
 <header>
-  <a class="brand" href="#/landing" aria-label="api-log/viewer">
+  <a class="brand" href="#/landing" aria-label="API-LOG">
     <BrandLogo size={22} />
-    <span class="brand-text">api-log<span class="slash">/</span>viewer</span>
+    <span class="brand-text">API-LOG</span>
   </a>
   <nav>
     <a
@@ -184,7 +184,6 @@
     color: var(--fg);
     text-decoration: none;
   }
-  .brand .slash { color: var(--fg-muted); }
   nav {
     display: flex;
     gap: 0;
