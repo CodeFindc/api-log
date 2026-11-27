@@ -700,6 +700,9 @@
      contrast, never --accent. */
 
   .settings {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
     padding: 0;
   }
 

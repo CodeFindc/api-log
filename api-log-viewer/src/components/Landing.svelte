@@ -119,7 +119,23 @@
     storage?: HealthzStorage;
   }
 
+  type VolumeWindow = '7d' | '24h' | '1h';
+
+  interface StatsSummary {
+    window: VolumeWindow;
+    window_days: number;
+    total_traces: number;
+    total_media_files: number;
+    data_dir_bytes?: number;
+    bucket_seconds: number;
+    buckets: number[];
+    window_total: number;
+    window_peak: number;
+  }
+
   let healthz = $state<Healthz | null>(null);
+  let volumeWindow = $state<VolumeWindow>('7d');
+  let summary = $state<StatsSummary | null>(null);
 
   async function loadHealthz() {
     try {
@@ -132,14 +148,31 @@
     }
   }
 
+  async function loadSummary(win: VolumeWindow = volumeWindow) {
+    try {
+      const r = await authFetch('api/stats/summary?window=' + win);
+      if (!r.ok) throw new Error(String(r.status));
+      summary = (await r.json()) as StatsSummary;
+    } catch {
+      // Fall back cleanly to healthz / sample rows when older backend lacks /api/stats/summary.
+    }
+  }
+
+  function selectVolumeWindow(win: VolumeWindow) {
+    volumeWindow = win;
+    loadSummary(win);
+  }
+
   // ---------- 10s polling ----------
 
   $effect(() => {
     loadList();
     loadHealthz();
+    loadSummary(volumeWindow);
     const poll = setInterval(() => {
       loadList();
       loadHealthz();
+      loadSummary(volumeWindow);
     }, 10_000);
     return () => clearInterval(poll);
   });
@@ -151,7 +184,10 @@
   );
 
   const dataDirLabel = $derived.by(() => {
-    const b = healthz?.counters?.total_bytes;
+    const b =
+      summary?.data_dir_bytes ??
+      healthz?.storage?.data_dir_bytes ??
+      healthz?.counters?.total_bytes;
     if (b == null) return '—';
     return humanBytes(b);
   });
@@ -168,13 +204,13 @@
   });
 
   const tracesTotalLabel = $derived.by(() => {
-    const n = healthz?.counters?.appended;
+    const n = summary?.total_traces ?? healthz?.counters?.appended;
     if (n == null) return '—';
     return n.toLocaleString();
   });
 
   const mediaTotalLabel = $derived.by(() => {
-    const n = healthz?.counters?.total_media_files;
+    const n = summary?.total_media_files ?? healthz?.counters?.total_media_files;
     if (n == null) return '—';
     return n.toLocaleString();
   });
@@ -336,27 +372,32 @@
   const SPARK_WIDTH = 600; // viewBox; CSS scales to container
 
   const sparkData = $derived.by(() => {
-    const buckets = new Array<number>(SPARK_BUCKETS).fill(0);
-    const windowMs = SPARK_BUCKETS * SPARK_BUCKET_MS;
-    const cutoff = now - windowMs;
-    for (const r of rows) {
-      if (!r.ts_start) continue;
-      const ts = new Date(r.ts_start).getTime();
-      if (Number.isNaN(ts) || ts < cutoff || ts > now) continue;
-      const ageMs = now - ts;
-      const fromEnd = Math.floor(ageMs / SPARK_BUCKET_MS);
-      const idx = SPARK_BUCKETS - 1 - fromEnd;
-      if (idx >= 0 && idx < SPARK_BUCKETS) buckets[idx]++;
+    let buckets: number[];
+    if (summary && Array.isArray(summary.buckets) && summary.buckets.length > 0) {
+      buckets = summary.buckets;
+    } else {
+      buckets = new Array<number>(SPARK_BUCKETS).fill(0);
+      const windowMs = SPARK_BUCKETS * SPARK_BUCKET_MS;
+      const cutoff = now - windowMs;
+      for (const r of rows) {
+        if (!r.ts_start) continue;
+        const ts = new Date(r.ts_start).getTime();
+        if (Number.isNaN(ts) || ts < cutoff || ts > now) continue;
+        const ageMs = now - ts;
+        const fromEnd = Math.floor(ageMs / SPARK_BUCKET_MS);
+        const idx = SPARK_BUCKETS - 1 - fromEnd;
+        if (idx >= 0 && idx < SPARK_BUCKETS) buckets[idx]++;
+      }
     }
     const max = buckets.reduce((m, v) => Math.max(m, v), 0);
-    const barW = SPARK_WIDTH / SPARK_BUCKETS;
+    const barW = SPARK_WIDTH / buckets.length;
     const innerH = SPARK_HEIGHT - 4;
     const bars = buckets.map((count, i) => {
       const h = max === 0 ? 0 : (count / max) * innerH;
       return {
         x: i * barW,
         y: SPARK_HEIGHT - h,
-        w: Math.max(0, barW - 1),
+        w: Math.max(1, barW - (buckets.length > 80 ? 0.5 : 1)),
         h,
         count,
       };
@@ -364,6 +405,20 @@
     const total = buckets.reduce((s, v) => s + v, 0);
     return { bars, max, total };
   });
+
+  const volumeAxisLeft = $derived(
+    volumeWindow === '7d'
+      ? t('home.axis7d')
+      : volumeWindow === '24h'
+        ? t('home.axis24h')
+        : t('home.axis60min'),
+  );
+
+  const volumeSummaryTag = $derived(
+    volumeWindow === '1h'
+      ? t('home.sampleVolume', { total: sparkData.total, peak: sparkData.max })
+      : t('home.sampleVolumeHourly', { total: sparkData.total, peak: sparkData.max }),
+  );
 
   // ---------- TOKEN USAGE hit-rate formatting ----------
 
@@ -501,10 +556,15 @@
   <!-- ---------- VOLUME sparkline ---------- -->
   <section class="block">
     <div class="section-head">
-      <h3 class="group-title">{t('home.volume')}</h3>
-      <span class="sample-tag"
-        >{t('home.sampleVolume', { total: sparkData.total, peak: sparkData.max })}</span
-      >
+      <div class="vol-head-left">
+        <h3 class="group-title">{t('home.volume')}</h3>
+        <div class="win-tabs" role="group" aria-label="volume window">
+          <button type="button" class="win-btn" class:active={volumeWindow === '7d'} onclick={() => selectVolumeWindow('7d')}>{t('home.win7d')}</button>
+          <button type="button" class="win-btn" class:active={volumeWindow === '24h'} onclick={() => selectVolumeWindow('24h')}>{t('home.win24h')}</button>
+          <button type="button" class="win-btn" class:active={volumeWindow === '1h'} onclick={() => selectVolumeWindow('1h')}>{t('home.win1h')}</button>
+        </div>
+      </div>
+      <span class="sample-tag">{volumeSummaryTag}</span>
     </div>
     <div class="spark-wrap">
       <svg
@@ -529,7 +589,7 @@
         {/each}
       </svg>
       <div class="spark-axis">
-        <span>{t('home.axis60min')}</span>
+        <span>{volumeAxisLeft}</span>
         <span>{t('home.axisNow')}</span>
       </div>
     </div>
@@ -558,6 +618,29 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-section);
+  }
+  .vol-head-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .win-tabs {
+    display: inline-flex;
+    gap: 4px;
+  }
+  .win-btn {
+    background: transparent;
+    color: var(--fg-muted);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 7px;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    cursor: pointer;
+  }
+  .win-btn.active {
+    color: var(--accent);
+    border-color: var(--accent);
   }
   .block-wide-gap + .block {
     margin-top: calc(var(--space-section-wide) - var(--space-section));

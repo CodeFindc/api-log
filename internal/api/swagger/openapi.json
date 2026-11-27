@@ -237,6 +237,19 @@
         }
       }
     },
+    "/api/stats/summary": {
+      "get": {
+        "tags": ["System"],
+        "summary": "Get persistent 7-day trace totals and bucketed request volume (7d/24h/1h)",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "window", "in": "query", "schema": { "type": "string", "enum": ["7d", "24h", "1h"], "default": "7d" } }
+        ],
+        "responses": {
+          "200": { "description": "Persistent 7-day totals and volume histogram" }
+        }
+      }
+    },
     "/api/export": {
       "get": {
         "tags": ["Export"],

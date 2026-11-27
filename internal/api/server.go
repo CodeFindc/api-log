@@ -126,6 +126,7 @@ func NewMux(deps Deps) http.Handler {
 	mux.Handle("GET /api/traces/{id}", authMW(deps.AdminToken, getTrace(deps)))
 	mux.Handle("GET /api/traces/{id}/replay", authMW(deps.AdminToken, replayHandler(deps)))
 	mux.Handle("GET /api/sessions", authMW(deps.AdminToken, listSessions(deps)))
+	mux.Handle("GET /api/stats/summary", authMW(deps.AdminToken, getStatsSummary(deps)))
 	mux.Handle("GET /api/export", authMW(deps.AdminToken, exportHandler(deps)))
 
 	// Phase K media endpoints.
