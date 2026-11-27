@@ -34,6 +34,13 @@ func healthz(deps Deps) http.Handler {
 		if deps.StorageCoord != nil {
 			body["storage"] = storageStatusJSON(deps.StorageCoord.Status())
 		}
+		policyInfo := map[string]any{
+			"enabled": deps.PolicyEnabled,
+		}
+		if deps.PolicyEnabled && deps.PolicyEngine != nil {
+			policyInfo["active_rules"] = deps.PolicyEngine.ActiveRuleCount()
+		}
+		body["policy"] = policyInfo
 		writeJSON(w, http.StatusOK, body)
 	})
 }

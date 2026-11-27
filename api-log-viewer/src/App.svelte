@@ -34,6 +34,7 @@
 
   import {
     DEFAULT_PATH_FILTER,
+    api,
     authFetch,
     getToken,
     registerAuthModalHandler,
@@ -46,6 +47,7 @@
   import DetailPanel from './components/DetailPanel.svelte';
   import type { TabBodyCtx } from './components/DetailPanel.svelte';
   import Landing from './components/Landing.svelte';
+  import Policies from './components/Policies.svelte';
   import Export from './components/Export.svelte';
   import Plugins from './components/Plugins.svelte';
   import Settings from './components/Settings.svelte';
@@ -61,9 +63,10 @@
 
   // ---------- top-level state ----------
 
-  type View = 'landing' | 'traces' | 'plugins' | 'export' | 'settings';
+  type View = 'landing' | 'traces' | 'policies' | 'plugins' | 'export' | 'settings';
 
   let view = $state<View>('landing');
+  let policyEnabled = $state<boolean>(false);
 
   let selectedId = $state<string | null>(null);
 
@@ -118,7 +121,7 @@
   // #/dashboard is a legacy alias for #/landing — kept routable so old
   // bookmarks still land somewhere, with a console.warn + replaceState
   // to the canonical route.
-  const KNOWN_VIEWS: readonly View[] = ['landing', 'traces', 'plugins', 'export', 'settings'];
+  const KNOWN_VIEWS: readonly View[] = ['landing', 'traces', 'policies', 'plugins', 'export', 'settings'];
 
   function applyHash(): void {
     const h = window.location.hash;
@@ -223,6 +226,15 @@
       }
     }
     applyHash();
+    // Probe /healthz (unauthenticated) to detect whether Policy Center is enabled.
+    fetch(api('healthz'))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j && j.policy && typeof j.policy.enabled === 'boolean') {
+          policyEnabled = j.policy.enabled;
+        }
+      })
+      .catch(() => {});
   });
 
   // ---------- global keyboard shortcut (Cmd+K palette) ----------
@@ -238,6 +250,7 @@
 
 <Header
   {view}
+  {policyEnabled}
   {statusText}
   {statusLevel}
   {onRefresh}
@@ -256,6 +269,12 @@
   {#if view === 'export'}
   <section id="export">
     <Export {authFetch} />
+  </section>
+  {/if}
+
+  {#if view === 'policies'}
+  <section id="policies">
+    <Policies {authFetch} />
   </section>
   {/if}
 
@@ -363,6 +382,7 @@
   }
 
   #landing,
+  #policies,
   #export,
   #plugins,
   #settings {

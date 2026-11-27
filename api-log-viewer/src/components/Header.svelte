@@ -31,12 +31,14 @@
   import { getTheme, toggleTheme } from '../lib/theme.svelte';
   import { getLang, setLang, t } from '../lib/i18n.svelte';
 
-  export type View = 'landing' | 'traces' | 'plugins' | 'export' | 'settings';
+  export type View = 'landing' | 'traces' | 'policies' | 'plugins' | 'export' | 'settings';
   export type StatusLevel = '' | 'bad' | 'warn';
 
   interface Props {
     /** Currently active view; drives which nav tab gets .active. */
     view: View;
+    /** Whether backend Policy Center is enabled (APILOG_POLICY_ENABLED=true). */
+    policyEnabled?: boolean;
     /** Status text shown to the right of the nav. */
     statusText?: string;
     /** Status severity → maps to .bad / .warn CSS classes. */
@@ -49,6 +51,7 @@
 
   let {
     view,
+    policyEnabled = false,
     statusText = 'connecting…',
     statusLevel = '',
     onRefresh,
@@ -69,6 +72,13 @@
       href="#/traces"
       class:active={view === 'traces'}
     >{t('ui.nav.traces')}</a>
+    {#if policyEnabled || view === 'policies'}
+    <a
+      data-view="policies"
+      href="#/policies"
+      class:active={view === 'policies'}
+    >{t('ui.nav.policies')}</a>
+    {/if}
     <a
       data-view="plugins"
       href="#/plugins"

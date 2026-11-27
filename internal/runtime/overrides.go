@@ -37,6 +37,25 @@ type Overrides struct {
 	Media     MediaOverrides      `json:"media"`
 	Plugins   *PluginsOverride    `json:"plugins,omitempty"`
 	Retention *RetentionOverrides `json:"retention,omitempty"`
+	Policies  *PoliciesOverride   `json:"policies,omitempty"`
+}
+
+// PoliciesOverride stores operator-configured IP × Model access control rules
+// (block / per-minute rate limiting) persisted in runtime_overrides.json.
+type PoliciesOverride struct {
+	Rules []PolicyRuleOverride `json:"rules"`
+}
+
+// PolicyRuleOverride is the on-disk JSON shape for one policy rule.
+type PolicyRuleOverride struct {
+	ID        string `json:"id"`
+	Enabled   bool   `json:"enabled"`
+	IP        string `json:"ip"`
+	Model     string `json:"model"`
+	Action    string `json:"action"`
+	RPMLimit  int    `json:"rpm_limit,omitempty"`
+	Note      string `json:"note,omitempty"`
+	CreatedAt string `json:"created_at,omitempty"`
 }
 
 // RetentionOverrides toggles the storage-coordinator retention loop at

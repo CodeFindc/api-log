@@ -251,3 +251,12 @@ viewer:
   # commit it to repo-tracked YAML.
   # Env: APILOG_VIEWER_RELEASES_AUTH_TOKEN
   # releases_auth_token: ""
+
+# ---------------------------------------------------------------------------
+# policy — IP × Model policy center (1h per-minute rate stats, RPM rate
+# limiting, and model blocking). Disabled by default; opt in via env or YAML.
+# ---------------------------------------------------------------------------
+policy:
+  # Master switch for policy enforcement and /api/policies/* + /api/config/policies.
+  # Env: APILOG_POLICY_ENABLED
+  # enabled: false

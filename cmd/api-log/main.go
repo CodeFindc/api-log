@@ -38,6 +38,7 @@ import (
 	"github.com/2nd1st/api-log/internal/plugin/builtin/capturefilter"
 	"github.com/2nd1st/api-log/internal/plugin/builtin/pathfilter"
 	pluginv2 "github.com/2nd1st/api-log/internal/plugin/v2"
+	"github.com/2nd1st/api-log/internal/policy"
 	"github.com/2nd1st/api-log/internal/proxy"
 	"github.com/2nd1st/api-log/internal/runtime"
 	"github.com/2nd1st/api-log/internal/storage"
@@ -303,6 +304,33 @@ func run() error {
 			"type", inst.Type, "id", inst.ID, "enabled", inst.Enabled)
 	}
 
+	// IP × Model policy engine (gated by APILOG_POLICY_ENABLED / policy.enabled).
+	var policyEngine *policy.Engine
+	if cfg.Policy.Enabled {
+		var initialRules []policy.Rule
+		if runtimeOverrides.Policies != nil {
+			for _, r := range runtimeOverrides.Policies.Rules {
+				initialRules = append(initialRules, policy.Rule{
+					ID:        r.ID,
+					Enabled:   r.Enabled,
+					IP:        r.IP,
+					Model:     r.Model,
+					Action:    r.Action,
+					RPMLimit:  r.RPMLimit,
+					Note:      r.Note,
+					CreatedAt: r.CreatedAt,
+				})
+			}
+		}
+		var perr error
+		policyEngine, perr = policy.NewEngine(initialRules)
+		if perr != nil {
+			slog.Warn("policy rules invalid in overrides, starting with empty rules", "err", perr)
+			policyEngine, _ = policy.NewEngine(nil)
+		}
+		slog.Info("policy center enabled", "active_rules", policyEngine.ActiveRuleCount())
+	}
+
 	// Single-writer goroutine for JSONL append + SQLite upsert. Both
 	// run in the same goroutine in one transaction per trace.
 	// storageCoord provides lease arbitration: writer acquires a lease
@@ -405,6 +433,61 @@ func run() error {
 		slot := &interceptSlot{}
 		ctx = withInterceptSlot(ctx, slot)
 		var postChainReq *pluginv2.ParsedRequest
+
+		// IP × Model policy enforcement (only runs when APILOG_POLICY_ENABLED=true
+		// and at least one enabled rule matches this client IP).
+		if policyEngine != nil {
+			if hasRule, needsModel := policyEngine.HasRulesForIP(state.clientAddr); hasRule {
+				var reqBodyBytes []byte
+				var reqModel string
+				if needsModel {
+					if b, berr := readAndResetBody(r, cfg.Storage.MaxBodyBytes); berr == nil {
+						reqBodyBytes = b
+						reqModel = policy.ExtractRequestModel(r.URL.Path, b)
+					} else {
+						slog.Warn("policy: buffer request body failed", "trace_id", traceID, "err", berr)
+					}
+				}
+				dec := policyEngine.Evaluate(state.clientAddr, reqModel, time.Now().UTC())
+				if !dec.Allowed {
+					statusCode := http.StatusForbidden
+					errType := "policy_blocked"
+					if dec.Action == policy.ActionRateLimit {
+						statusCode = http.StatusTooManyRequests
+						errType = "rate_limit_exceeded"
+					}
+					respHdr := http.Header{"Content-Type": {"application/json"}}
+					if dec.RetryAfterSec > 0 {
+						respHdr.Set("Retry-After", fmt.Sprintf("%d", dec.RetryAfterSec))
+					}
+					respBytes := []byte(fmt.Sprintf(`{"error":{"message":%q,"type":%q,"code":%q,"rule_id":%q}}`,
+						dec.Message, errType, dec.Action, dec.RuleID))
+
+					state.reqHeaderMu.Lock()
+					state.reqHeader = r.Header.Clone()
+					state.respHeader = respHdr.Clone()
+					state.respStatus = statusCode
+					state.reqHeaderMu.Unlock()
+					if len(reqBodyBytes) > 0 {
+						_, _ = state.reqSink.Write(reqBodyBytes)
+					}
+					_, _ = state.respSink.Write(respBytes)
+					slot.info = &trace.PluginInterceptMarker{
+						Type: "policy",
+						ID:   dec.RuleID,
+						Hook: "before",
+					}
+					for k, vs := range respHdr {
+						for _, v := range vs {
+							crw.Header().Add(k, v)
+						}
+					}
+					crw.WriteHeader(statusCode)
+					_, _ = crw.Write(respBytes)
+					goto finalize
+				}
+			}
+		}
 		if hasAnyV2Plugins(pluginV2Reg) {
 			body, berr := readAndResetBody(r, cfg.Storage.MaxBodyBytes)
 			if berr != nil {
@@ -616,6 +699,8 @@ func run() error {
 		ViewerHost:       viewerHost,
 		ViewerPublicPath: viewerCfg.PublicPath,
 		SwaggerEnabled:   cfg.API.SwaggerEnabled,
+		PolicyEnabled:    cfg.Policy.Enabled,
+		PolicyEngine:     policyEngine,
 	})
 	apiSrv := &http.Server{
 		Addr:              cfg.API.Listen,

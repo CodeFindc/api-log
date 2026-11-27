@@ -414,6 +414,53 @@
           "404": { "description": "Instance or override list not found" }
         }
       }
+    },
+    "/api/policies/stats": {
+      "get": {
+        "tags": ["Policies"],
+        "summary": "Get per-minute IP × Model request rate stats over the last hour (requires APILOG_POLICY_ENABLED=true)",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "minutes", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 1440, "default": 60 } },
+          { "name": "ip", "in": "query", "schema": { "type": "string" } },
+          { "name": "model", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Per-(IP, model) request counts, RPM metrics and per-minute series" },
+          "404": { "description": "Policy center disabled" }
+        }
+      }
+    },
+    "/api/config/policies": {
+      "get": {
+        "tags": ["Policies"],
+        "summary": "List all IP × Model policy rules",
+        "security": [{ "BearerAuth": [] }],
+        "responses": { "200": { "description": "Policy rules list" } }
+      },
+      "put": {
+        "tags": ["Policies"],
+        "summary": "Replace all policy rules and hot-reload",
+        "security": [{ "BearerAuth": [] }],
+        "responses": { "200": { "description": "Updated policy rules" } }
+      },
+      "post": {
+        "tags": ["Policies"],
+        "summary": "Create or update a single IP × Model policy rule",
+        "security": [{ "BearerAuth": [] }],
+        "responses": { "200": { "description": "Saved policy rule" } }
+      }
+    },
+    "/api/config/policies/{id}": {
+      "delete": {
+        "tags": ["Policies"],
+        "summary": "Delete a policy rule by ID and hot-reload",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Deleted" }, "404": { "description": "Rule not found" } }
+      }
     }
   }
 }

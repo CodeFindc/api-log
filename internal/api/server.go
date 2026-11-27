@@ -20,6 +20,7 @@ import (
 
 	"github.com/2nd1st/api-log/internal/counters"
 	pluginv2 "github.com/2nd1st/api-log/internal/plugin/v2"
+	"github.com/2nd1st/api-log/internal/policy"
 	"github.com/2nd1st/api-log/internal/storage"
 	"github.com/2nd1st/api-log/internal/store/sqlite"
 	"github.com/2nd1st/api-log/internal/viewerhost"
@@ -104,6 +105,11 @@ type Deps struct {
 	// SwaggerEnabled mounts the embedded offline Swagger UI + OpenAPI
 	// spec at /docs/ when true. Controlled by APILOG_API_SWAGGER_ENABLED.
 	SwaggerEnabled bool
+
+	// PolicyEnabled gates /api/policies/stats and /api/config/policies*.
+	// Controlled by APILOG_POLICY_ENABLED (default false).
+	PolicyEnabled bool
+	PolicyEngine  *policy.Engine
 }
 
 // NewMux returns an http.Handler ready to mount on the API listener.
@@ -159,6 +165,14 @@ func NewMux(deps Deps) http.Handler {
 
 	if deps.SwaggerEnabled {
 		registerSwaggerRoutes(mux)
+	}
+
+	if deps.PolicyEnabled {
+		mux.Handle("GET /api/policies/stats", authMW(deps.AdminToken, getPolicyStats(deps)))
+		mux.Handle("GET /api/config/policies", authMW(deps.AdminToken, getConfigPolicies(deps)))
+		mux.Handle("PUT /api/config/policies", authMW(deps.AdminToken, putConfigPolicies(deps)))
+		mux.Handle("POST /api/config/policies", authMW(deps.AdminToken, postConfigPolicy(deps)))
+		mux.Handle("DELETE /api/config/policies/{id}", authMW(deps.AdminToken, deleteConfigPolicy(deps)))
 	}
 
 	return recoverMW(gzipMW(mux))

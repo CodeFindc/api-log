@@ -30,6 +30,14 @@ type Config struct {
 	Plugins     PluginsConfig     `yaml:"plugins"`
 	Media       MediaConfig       `yaml:"media"`
 	Viewer      ViewerConfig      `yaml:"viewer"`
+	Policy      PolicyConfig      `yaml:"policy"`
+}
+
+// PolicyConfig gates the IP × Model policy center (per-minute rate statistics,
+// rate limiting, and model blocking). Off by default; enable via
+// APILOG_POLICY_ENABLED=true or `policy.enabled: true`.
+type PolicyConfig struct {
+	Enabled bool `yaml:"enabled"`
 }
 
 // ViewerConfig governs the optional hosted-viewer feature
@@ -400,6 +408,14 @@ func applyEnv(cfg *Config) error {
 		{"APILOG_VIEWER_PUBLIC_PATH", func(c *Config, v string) error { c.Viewer.PublicPath = v; return nil }},
 		{"APILOG_VIEWER_RELEASES_API_BASE", func(c *Config, v string) error { c.Viewer.ReleasesAPIBase = v; return nil }},
 		{"APILOG_VIEWER_RELEASES_AUTH_TOKEN", func(c *Config, v string) error { c.Viewer.ReleasesAuthToken = v; return nil }},
+		{"APILOG_POLICY_ENABLED", func(c *Config, v string) error {
+			b, err := envBool(v)
+			if err != nil {
+				return err
+			}
+			c.Policy.Enabled = b
+			return nil
+		}},
 	}
 
 	for _, b := range bindings {
