@@ -30,6 +30,7 @@
 
   import { getTheme, toggleTheme } from '../lib/theme.svelte';
   import { getLang, setLang, t } from '../lib/i18n.svelte';
+  import BrandLogo from './BrandLogo.svelte';
 
   export type View = 'landing' | 'traces' | 'policies' | 'plugins' | 'export' | 'settings';
   export type StatusLevel = '' | 'bad' | 'warn';
@@ -60,7 +61,10 @@
 </script>
 
 <header>
-  <span class="brand">api-log<span class="slash">/</span>viewer</span>
+  <a class="brand" href="#/landing" aria-label="api-log/viewer">
+    <BrandLogo size={22} />
+    <span class="brand-text">api-log<span class="slash">/</span>viewer</span>
+  </a>
   <nav>
     <a
       data-view="landing"
@@ -166,11 +170,19 @@
     background: var(--surface);
   }
   .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     font-family: var(--font-mono);
     font-size: var(--size-body);
     font-weight: 600;
     color: var(--fg);
     letter-spacing: 0;
+    text-decoration: none;
+  }
+  .brand:hover {
+    color: var(--fg);
+    text-decoration: none;
   }
   .brand .slash { color: var(--fg-muted); }
   nav {
